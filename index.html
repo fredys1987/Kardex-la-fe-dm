@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KardexBI — Análisis de Inventario</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <!-- SheetJS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- Chart.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════ TOPBAR -->
+<header class="topbar">
+  <div class="topbar-brand">
+    <img src="/img/lafe.png" class="brand-logo" alt="Logo KardexBI">
+    <span class="brand-name">KardexBI LA FE DM</span>
+    <span class="brand-tag">Análisis de Inventario</span>
+  </div>
+  <div class="topbar-actions">
+    <button id="btnExportReport" class="btn btn-ghost" style="display:none">
+      ↓ Exportar Reporte
+    </button>
+    <button id="btnToggleTheme" class="btn btn-ghost" title="Cambiar tema">◐</button>
+    <button id="btnReset" class="btn btn-ghost" style="display:none" title="Reiniciar">✕ Nuevo análisis</button>
+  </div>
+</header>
+
+<!-- ═══════════════════════════════════════════════ UPLOAD SCREEN -->
+<section id="screenUpload" class="screen active">
+  <div class="upload-hero">
+    <div class="upload-glow"></div>
+    <div class="upload-content">
+      <div class="upload-icon-wrap">
+        <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+          <rect x="4" y="8" width="56" height="48" rx="6" stroke="var(--accent)" stroke-width="2"/>
+          <path d="M20 32L32 20L44 32" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+          <path d="M32 20V44" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+          <path d="M16 52H48" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" opacity=".4"/>
+        </svg>
+      </div>
+      <h1>Sube tu archivo Excel de kardex</h1>
+      <p class="upload-subtitle">Analiza quiebres de stock, tiempos sin existencia y eventos de desabastecimiento</p>
+
+      <label class="upload-dropzone" id="dropzone">
+        <input type="file" id="fileInput" accept=".xlsx,.xls" hidden />
+        <div class="dropzone-inner">
+          <span class="dropzone-icon">📂</span>
+          <span class="dropzone-text">Arrastra tu archivo aquí o haz clic para seleccionar</span>
+          <span class="dropzone-hint">.xlsx · .xls — hasta 50 MB</span>
+        </div>
+      </label>
+
+      <div class="upload-demo-hint">
+        <details>
+          <summary>¿Cómo debe lucir mi archivo?</summary>
+          <div class="demo-table-wrap">
+            <table class="demo-table">
+              <thead><tr><th>Fecha</th><th>Código</th><th>Descripción</th><th>Grupo</th><th>Subgrupo</th><th>Entrada</th><th>Salida</th><th>Saldo</th></tr></thead>
+              <tbody>
+                <tr><td>2024-01-03</td><td>P001</td><td>Tornillo M8</td><td>Ferretería</td><td>Tornillos</td><td>100</td><td>0</td><td>100</td></tr>
+                <tr><td>2024-01-10</td><td>P001</td><td>Tornillo M8</td><td>Ferretería</td><td>Tornillos</td><td>0</td><td>80</td><td>20</td></tr>
+                <tr><td>2024-01-15</td><td>P001</td><td>Tornillo M8</td><td>Ferretería</td><td>Tornillos</td><td>0</td><td>20</td><td>0</td></tr>
+                <tr><td>2024-02-01</td><td>P001</td><td>Tornillo M8</td><td>Ferretería</td><td>Tornillos</td><td>50</td><td>0</td><td>50</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="demo-note">Los nombres de columnas son flexibles — podrás mapearlos en el siguiente paso.</p>
+        </details>
+      </div>
+
+      <div id="uploadError" class="alert alert-error" style="display:none"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════ MAPPING SCREEN -->
+<section id="screenMapping" class="screen">
+  <div class="mapping-container">
+    <div class="mapping-header">
+      <h2>Mapea las columnas</h2>
+      <p>Asocia cada campo requerido con la columna correspondiente de tu archivo</p>
+    </div>
+
+    <div class="preview-wrap">
+      <h3 class="section-label">Vista previa del archivo <span id="previewFileName"></span></h3>
+      <div class="table-scroll">
+        <table id="previewTable" class="data-table"></table>
+      </div>
+    </div>
+
+    <div class="mapping-grid" id="mappingGrid">
+      <!-- Populated by JS -->
+    </div>
+
+    <div id="mappingError" class="alert alert-error" style="display:none"></div>
+
+    <div class="mapping-actions">
+      <button class="btn btn-ghost" onclick="goToUpload()">← Volver</button>
+      <button class="btn btn-primary" id="btnProcess">Procesar inventario →</button>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════ PROCESSING OVERLAY -->
+<div id="processingOverlay" class="processing-overlay" style="display:none">
+  <div class="processing-box">
+    <div class="spinner"></div>
+    <div id="processingMsg">Procesando inventario...</div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════ DASHBOARD SCREEN -->
+<section id="screenDashboard" class="screen">
+
+  <!-- FILTERS BAR -->
+  <div class="filters-bar" id="filtersBar">
+    <div class="filter-group">
+      <label>Desde</label>
+      <input type="date" id="fDateFrom" class="filter-input" />
+    </div>
+    <div class="filter-group">
+      <label>Hasta</label>
+      <input type="date" id="fDateTo" class="filter-input" />
+    </div>
+    <div class="filter-group">
+      <label>Grupo</label>
+      <select id="fGroup" class="filter-input"><option value="">Todos</option></select>
+    </div>
+    <div class="filter-group">
+      <label>Subgrupo</label>
+      <select id="fSubgroup" class="filter-input"><option value="">Todos</option></select>
+    </div>
+    <div class="filter-group">
+      <label>Código</label>
+      <input type="text" id="fCode" class="filter-input" placeholder="Buscar código..." />
+    </div>
+    <div class="filter-group">
+      <label>Estado</label>
+      <select id="fStatus" class="filter-input">
+        <option value="">Todos</option>
+        <option value="break">Con quiebre</option>
+        <option value="restocked">Resurtidos</option>
+        <option value="out">Sin existencia</option>
+      </select>
+    </div>
+    <div class="filter-group">
+      <label>Granularidad</label>
+      <select id="fGranularity" class="filter-input">
+        <option value="day">Diario</option>
+        <option value="week">Semanal</option>
+        <option value="month" selected>Mensual</option>
+        <option value="quarter">Trimestral</option>
+      </select>
+    </div>
+    <button class="btn btn-ghost btn-sm" id="btnResetFilters">↺ Limpiar</button>
+    <button class="btn btn-primary btn-sm" id="btnApplyFilters">Aplicar</button>
+  </div>
+
+  <!-- KPI CARDS -->
+  <div class="kpi-grid" id="kpiGrid">
+    <div class="kpi-card" id="kpi-total">
+      <div class="kpi-label">Productos analizados</div>
+      <div class="kpi-value" id="kpiTotalProducts">—</div>
+    </div>
+    <div class="kpi-card kpi-warning" id="kpi-breaks">
+      <div class="kpi-label">Productos con quiebre</div>
+      <div class="kpi-value" id="kpiBreakProducts">—</div>
+    </div>
+    <div class="kpi-card kpi-danger" id="kpi-events">
+      <div class="kpi-label">Eventos de quiebre</div>
+      <div class="kpi-value" id="kpiBreakEvents">—</div>
+    </div>
+    <div class="kpi-card" id="kpi-avgtime">
+      <div class="kpi-label">Tiempo promedio sin stock</div>
+      <div class="kpi-value" id="kpiAvgTime">—</div>
+    </div>
+    <div class="kpi-card kpi-danger" id="kpi-worst">
+      <div class="kpi-label">Mayor tiempo desabastecido</div>
+      <div class="kpi-value" id="kpiWorstProduct">—</div>
+      <div class="kpi-sub" id="kpiWorstDays"></div>
+    </div>
+    <div class="kpi-card kpi-warning" id="kpi-group">
+      <div class="kpi-label">Grupo con más quiebres</div>
+      <div class="kpi-value" id="kpiTopGroup">—</div>
+    </div>
+    <div class="kpi-card" id="kpi-subgroup">
+      <div class="kpi-label">Subgrupo con más quiebres</div>
+      <div class="kpi-value" id="kpiTopSubgroup">—</div>
+    </div>
+  </div>
+
+  <!-- EXECUTIVE SUMMARY -->
+  <div class="exec-summary" id="execSummary" style="display:none">
+    <div class="exec-title">⚡ Resumen Ejecutivo</div>
+    <div id="execText"></div>
+  </div>
+
+  <!-- CHARTS ROW -->
+  <div class="charts-row">
+    <div class="chart-card">
+      <div class="chart-title">Productos con más quiebres de stock</div>
+      <canvas id="chartBreaks" height="220"></canvas>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Productos con mayor tiempo sin stock (días)</div>
+      <canvas id="chartTime" height="220"></canvas>
+    </div>
+  </div>
+
+  <div class="charts-row">
+    <div class="chart-card">
+      <div class="chart-title">Quiebres por grupo</div>
+      <canvas id="chartGroup" height="220"></canvas>
+    </div>
+    <div class="chart-card chart-card-wide">
+      <div class="chart-title">Línea temporal de stock
+        <select id="selectProductChart" class="chart-select"></select>
+      </div>
+      <canvas id="chartTimeline" height="220"></canvas>
+    </div>
+  </div>
+
+  <!-- CRITICAL RANKING -->
+  <div class="section-block">
+    <div class="section-header">
+      <h3>🚨 Ranking de Productos Críticos</h3>
+    </div>
+    <div id="criticalRanking" class="ranking-list"></div>
+  </div>
+
+  <!-- BREAK EVENTS TABLE -->
+  <div class="section-block">
+    <div class="section-header">
+      <h3>Eventos de Desabastecimiento</h3>
+      <button class="btn btn-ghost btn-sm" onclick="exportTable('tableBreakEvents', 'eventos_quiebre')">↓ CSV</button>
+    </div>
+    <div class="table-scroll">
+      <table id="tableBreakEvents" class="data-table sortable"></table>
+    </div>
+  </div>
+
+  <!-- PRODUCT SUMMARY TABLE -->
+  <div class="section-block">
+    <div class="section-header">
+      <h3>Resumen por Producto</h3>
+      <button class="btn btn-ghost btn-sm" onclick="exportTable('tableProductSummary', 'resumen_productos')">↓ CSV</button>
+    </div>
+    <div class="table-scroll">
+      <table id="tableProductSummary" class="data-table sortable"></table>
+    </div>
+  </div>
+
+  <!-- GROUP/SUBGROUP TABLE -->
+  <div class="section-block">
+    <div class="section-header">
+      <h3>Resumen por Grupo y Subgrupo</h3>
+      <button class="btn btn-ghost btn-sm" onclick="exportTable('tableGroupSummary', 'resumen_grupos')">↓ CSV</button>
+    </div>
+    <div class="table-scroll">
+      <table id="tableGroupSummary" class="data-table sortable"></table>
+    </div>
+  </div>
+
+</section>
+
+<script src="dataProcessor.js"></script>
+<script src="charts.js"></script>
+<script src="ui.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
